@@ -1,39 +1,93 @@
 import { useEffect, useState } from 'react'
-import { Link, useParams } from 'react-router-dom'
-import { listings } from '../data/listings'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { deleteListing, getListing } from '../services/api'
 
-// This one page serves every listing. The :id in the URL (/listings/1, /listings/2, ...)
-// decides which listing is shown. Later, replace the .find() below with a fetch to your
-// backend, for example GET /api/properties/:id.
+// One page serves every listing. The :id in the URL (/listings/<id>) decides which one is loaded.
 export default function ListingDetail() {
   const { id } = useParams()
-  const listing = listings.find((l) => String(l.id) === id)
+  const [listing, setListing] = useState(null)
+  const [status, setStatus] = useState('loading') // 'loading' | 'ready' | 'notfound' | 'error'
+  const [error, setError] = useState('')
+  const [reloadKey, setReloadKey] = useState(0)
 
-  // Start at the top of the page when opening a listing from a scrolled list
+  // READ one listing from the backend
   useEffect(() => {
     window.scrollTo(0, 0)
-  }, [id])
+    let ignore = false
+    setStatus('loading')
 
-  if (!listing) return <NotFound />
+    getListing(id)
+      .then((data) => {
+        if (ignore) return
+        setListing(data)
+        setStatus('ready')
+      })
+      .catch((err) => {
+        if (ignore) return
+        setError(err.message)
+        setStatus(err.status === 404 ? 'notfound' : 'error')
+      })
 
-  // key makes React reset the page's own state (saved, phone shown) for each listing
+    return () => {
+      ignore = true
+    }
+  }, [id, reloadKey])
+
+  if (status === 'loading') return <Message title="Loading listing..." />
+  if (status === 'notfound') {
+    return (
+      <Message title="We could not find that listing" text="It may have been deleted, or the link is wrong.">
+        <PrimaryLink to="/listings">Browse all listings</PrimaryLink>
+      </Message>
+    )
+  }
+  if (status === 'error') {
+    return (
+      <Message title="Could not load this listing" text={error}>
+        <button
+          type="button"
+          onClick={() => setReloadKey((k) => k + 1)}
+          className="rounded-lg bg-brand px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-brand-dark"
+        >
+          Try again
+        </button>
+      </Message>
+    )
+  }
+
+  // key makes React reset this page's own state (saved, phone shown) for each listing
   return <Detail key={listing.id} listing={listing} />
 }
 
 function Detail({ listing }) {
+  const navigate = useNavigate()
   const [saved, setSaved] = useState(false)
   const [showPhone, setShowPhone] = useState(false)
+  const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
 
-  const rent = listing.rent.toLocaleString('en-IN')
+  const rent = Number(listing.rent).toLocaleString('en-IN')
+  const deposit = Number(listing.deposit) || 0
+
+  // DELETE this listing, then go back to the listings of its city
+  async function handleDelete() {
+    if (!window.confirm(`Delete "${listing.title}"? This cannot be undone.`)) return
+    setDeleting(true)
+    setDeleteError('')
+    try {
+      await deleteListing(listing.id)
+      navigate(`/listings?city=${encodeURIComponent(listing.city)}`)
+    } catch (err) {
+      setDeleteError(err.message)
+      setDeleting(false)
+    }
+  }
 
   // Only show facts that exist for this listing
   const facts = [
     { label: 'Property type', value: listing.type },
     { label: 'Suitable for', value: listing.suitableFor },
-    {
-      label: 'Security deposit',
-      value: listing.deposit ? `₹${listing.deposit.toLocaleString('en-IN')}` : 'Ask the owner',
-    },
+    { label: 'Security deposit', value: deposit > 0 ? `₹${deposit.toLocaleString('en-IN')}` : 'Ask the owner' },
     { label: 'Area', value: `${listing.locality}, ${listing.city}` },
   ].filter((fact) => fact.value)
 
@@ -71,27 +125,51 @@ function Detail({ listing }) {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setSaved((s) => !s)}
-          aria-pressed={saved}
-          className="flex items-center gap-2 rounded-lg border border-line bg-white px-4 py-2.5 text-sm font-semibold text-ink transition-colors hover:border-brand/50 focus-visible:outline-2 focus-visible:outline-brand"
-        >
-          <svg
-            viewBox="0 0 24 24"
-            className={`h-4 w-4 ${saved ? 'text-brand' : ''}`}
-            fill={saved ? 'currentColor' : 'none'}
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden="true"
+        <div className="flex flex-wrap gap-3">
+          <button
+            type="button"
+            onClick={() => setSaved((s) => !s)}
+            aria-pressed={saved}
+            className="flex items-center gap-2 rounded-lg border border-line bg-white px-4 py-2.5 text-sm font-semibold text-ink transition-colors hover:border-brand/50 focus-visible:outline-2 focus-visible:outline-brand"
           >
-            <path d="M12 21s-7-4.6-9.3-9A5.3 5.3 0 0 1 12 6.6 5.3 5.3 0 0 1 21.3 12C19 16.4 12 21 12 21z" />
-          </svg>
-          {saved ? 'Saved' : 'Save'}
-        </button>
+            <svg
+              viewBox="0 0 24 24"
+              className={`h-4 w-4 ${saved ? 'text-brand' : ''}`}
+              fill={saved ? 'currentColor' : 'none'}
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 21s-7-4.6-9.3-9A5.3 5.3 0 0 1 12 6.6 5.3 5.3 0 0 1 21.3 12C19 16.4 12 21 12 21z" />
+            </svg>
+            {saved ? 'Saved' : 'Save'}
+          </button>
+
+          <Link
+            to={`/listings/${listing.id}/edit`}
+            className="rounded-lg border border-line bg-white px-4 py-2.5 text-sm font-semibold text-ink transition-colors hover:border-brand/50"
+          >
+            Edit
+          </Link>
+
+          <button
+            type="button"
+            onClick={handleDelete}
+            disabled={deleting}
+            className="rounded-lg border border-red-300 bg-white px-4 py-2.5 text-sm font-semibold text-red-700 transition-colors hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-red-600 disabled:opacity-60"
+          >
+            {deleting ? 'Deleting...' : 'Delete'}
+          </button>
+        </div>
       </div>
+
+      {deleteError && (
+        <p role="alert" className="mt-4 text-sm text-red-600">
+          {deleteError}
+        </p>
+      )}
 
       <div className="mt-6">
         <Gallery images={listing.images} title={listing.title} />
@@ -134,7 +212,10 @@ function Detail({ listing }) {
 
           <Section title="Location">
             <p className="text-sm text-muted">
-              {listing.locality}, {listing.city}. The exact address is shared when you contact the owner.
+              {listing.locality}, {listing.city}.
+              {listing.address
+                ? ` ${listing.address}.`
+                : ' The exact address is shared when you contact the owner.'}
             </p>
           </Section>
 
@@ -145,7 +226,7 @@ function Detail({ listing }) {
                   className="flex h-12 w-12 items-center justify-center rounded-full bg-mist text-lg font-bold text-brand"
                   aria-hidden="true"
                 >
-                  {listing.ownerName.charAt(0)}
+                  {listing.ownerName.charAt(0).toUpperCase()}
                 </span>
                 <div>
                   <p className="text-sm font-semibold text-ink">{listing.ownerName}</p>
@@ -165,10 +246,8 @@ function Detail({ listing }) {
               ₹{rent}
               <span className="text-sm font-medium text-muted"> / month</span>
             </p>
-            {listing.deposit && (
-              <p className="mt-1 text-sm text-muted">
-                Deposit ₹{listing.deposit.toLocaleString('en-IN')}
-              </p>
+            {deposit > 0 && (
+              <p className="mt-1 text-sm text-muted">Deposit ₹{deposit.toLocaleString('en-IN')}</p>
             )}
 
             {showPhone && phone ? (
@@ -280,17 +359,23 @@ function HouseIcon({ className }) {
   )
 }
 
-function NotFound() {
+function Message({ title, text, children }) {
   return (
     <section className="mx-auto max-w-xl px-6 py-24 text-center">
-      <h1 className="text-2xl font-extrabold tracking-tight text-ink">We could not find that listing</h1>
-      <p className="mt-3 text-sm text-muted">It may have been removed, or the link is wrong.</p>
-      <Link
-        to="/listings"
-        className="mt-8 inline-block rounded-lg bg-brand px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-brand-dark"
-      >
-        Browse all listings
-      </Link>
+      <h1 className="text-2xl font-extrabold tracking-tight text-ink">{title}</h1>
+      {text && <p className="mt-3 text-sm text-muted">{text}</p>}
+      {children && <div className="mt-8">{children}</div>}
     </section>
+  )
+}
+
+function PrimaryLink({ to, children }) {
+  return (
+    <Link
+      to={to}
+      className="inline-block rounded-lg bg-brand px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-brand-dark"
+    >
+      {children}
+    </Link>
   )
 }

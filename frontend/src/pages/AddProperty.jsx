@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import FormField from '../components/ui/FormField'
 import ListingCard from '../components/listing/ListingCard'
 import { cities } from '../data/cities'
+import { createListing, getListing, updateListing } from '../services/api'
 
 const propertyTypes = ['PG', 'Flat', 'Room', 'Independent house']
 const audiences = ['Anyone', 'Men only', 'Women only']
@@ -37,10 +38,10 @@ const initialValues = {
 }
 
 // The order the fields appear on the page. Used to focus the first error.
-const fieldOrder = ['title', 'locality', 'rent', 'deposit', 'photos', 'ownerName', 'phone']
+const fieldOrder = ['title', 'locality', 'rent', 'deposit', 'ownerName', 'phone']
 
 // Returns an object like { rent: 'Enter the monthly rent.' }. Empty object means all good.
-function validate(values, photos) {
+function validate(values) {
   const errors = {}
 
   if (values.title.trim().length < 8) {
@@ -61,10 +62,6 @@ function validate(values, photos) {
     errors.deposit = 'Enter a valid deposit amount.'
   }
 
-  if (photos.length === 0) {
-    errors.photos = 'Add at least one photo.'
-  }
-
   if (!values.ownerName.trim()) {
     errors.ownerName = 'Enter your name.'
   }
@@ -75,12 +72,59 @@ function validate(values, photos) {
   return errors
 }
 
+// Used for two routes:  /add-property  (create)   and   /listings/:id/edit  (update)
 export default function AddProperty() {
+  const { id } = useParams()
+  const isEdit = Boolean(id)
+  const navigate = useNavigate()
+
   const [values, setValues] = useState(initialValues)
   const [amenities, setAmenities] = useState([])
-  const [photos, setPhotos] = useState([]) // each: { id, file, url }
+  const [existing, setExisting] = useState([]) // photos already saved: { path, url }
+  const [photos, setPhotos] = useState([]) // new photos picked now: { id, file, url }
   const [errors, setErrors] = useState({})
-  const [submitted, setSubmitted] = useState(false)
+  const [photoError, setPhotoError] = useState('')
+  const [serverError, setServerError] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const [savedListing, setSavedListing] = useState(null) // set after a successful CREATE
+  const [loadStatus, setLoadStatus] = useState(isEdit ? 'loading' : 'ready')
+  const [loadError, setLoadError] = useState('')
+
+  // EDIT mode: load the listing and fill the form with its current values
+  useEffect(() => {
+    if (!isEdit) return
+    let ignore = false
+
+    getListing(id)
+      .then((listing) => {
+        if (ignore) return
+        setValues({
+          title: listing.title,
+          type: listing.type,
+          suitableFor: listing.suitableFor || 'Anyone',
+          city: listing.city,
+          locality: listing.locality,
+          address: listing.address || '',
+          rent: String(listing.rent),
+          deposit: listing.deposit ? String(listing.deposit) : '',
+          description: listing.description || '',
+          ownerName: listing.ownerName,
+          phone: listing.phone,
+        })
+        setAmenities(listing.amenities || [])
+        setExisting(listing.imagePaths.map((path, index) => ({ path, url: listing.images[index] })))
+        setLoadStatus('ready')
+      })
+      .catch((err) => {
+        if (ignore) return
+        setLoadError(err.message)
+        setLoadStatus(err.status === 404 ? 'notfound' : 'error')
+      })
+
+    return () => {
+      ignore = true
+    }
+  }, [id, isEdit])
 
   // Free the browser memory used by photo previews when the page is closed
   const photosRef = useRef(photos)
@@ -90,6 +134,8 @@ export default function AddProperty() {
   useEffect(() => {
     return () => photosRef.current.forEach((p) => URL.revokeObjectURL(p.url))
   }, [])
+
+  const totalPhotos = existing.length + photos.length
 
   function handleChange(e) {
     const { name } = e.target
@@ -101,9 +147,7 @@ export default function AddProperty() {
   }
 
   function toggleAmenity(name) {
-    setAmenities((list) =>
-      list.includes(name) ? list.filter((a) => a !== name) : [...list, name]
-    )
+    setAmenities((list) => (list.includes(name) ? list.filter((a) => a !== name) : [...list, name]))
   }
 
   function handlePhotoChange(e) {
@@ -122,7 +166,7 @@ export default function AddProperty() {
       }
     }
 
-    const room = Math.max(MAX_PHOTOS - photos.length, 0)
+    const room = Math.max(MAX_PHOTOS - totalPhotos, 0)
     if (accepted.length > room) problems.push(`You can add up to ${MAX_PHOTOS} photos.`)
 
     const added = accepted.slice(0, room).map((file) => ({
@@ -132,48 +176,71 @@ export default function AddProperty() {
     }))
 
     setPhotos((list) => [...list, ...added])
-    setErrors((prev) => ({ ...prev, photos: problems[0] }))
+    setPhotoError(problems[0] || '')
   }
 
-  function removePhoto(id) {
+  function removeNewPhoto(photoId) {
     setPhotos((list) => {
-      const target = list.find((p) => p.id === id)
+      const target = list.find((p) => p.id === photoId)
       if (target) URL.revokeObjectURL(target.url)
-      return list.filter((p) => p.id !== id)
+      return list.filter((p) => p.id !== photoId)
     })
   }
 
-  function handleSubmit(e) {
-    e.preventDefault()
-    const found = validate(values, photos)
-    setErrors(found)
+  function removeExistingPhoto(path) {
+    setExisting((list) => list.filter((p) => p.path !== path))
+  }
 
+  // CREATE or UPDATE: send the form to the backend
+  async function handleSubmit(e) {
+    e.preventDefault()
+    setServerError('')
+
+    const found = validate(values)
+    setErrors(found)
     const firstError = fieldOrder.find((key) => found[key])
     if (firstError) {
       document.getElementById(firstError)?.focus()
       return
     }
 
-    // TODO: send this to your backend. Photos need FormData, not JSON, for example:
-    // const body = new FormData()
-    // Object.entries(values).forEach(([key, val]) => body.append(key, val))
-    // amenities.forEach((a) => body.append('amenities', a))
-    // photos.forEach((p) => body.append('photos', p.file))
-    // fetch(`${import.meta.env.VITE_API_URL}/api/properties`, { method: 'POST', body })
-    setSubmitted(true)
-    window.scrollTo({ top: 0, behavior: 'smooth' })
+    // FormData can carry text fields and image files together
+    const body = new FormData()
+    Object.entries(values).forEach(([key, value]) => body.append(key, value.trim()))
+    body.append('amenities', JSON.stringify(amenities))
+    if (isEdit) body.append('keepImages', JSON.stringify(existing.map((p) => p.path)))
+    photos.forEach((p) => body.append('photos', p.file))
+
+    setSubmitting(true)
+    try {
+      if (isEdit) {
+        await updateListing(id, body)
+        navigate(`/listings/${id}`)
+      } else {
+        const created = await createListing(body)
+        setSavedListing(created)
+        window.scrollTo({ top: 0, behavior: 'smooth' })
+      }
+    } catch (err) {
+      setServerError(err.message)
+    } finally {
+      setSubmitting(false)
+    }
   }
 
   function resetForm() {
     photos.forEach((p) => URL.revokeObjectURL(p.url))
     setValues(initialValues)
     setAmenities([])
+    setExisting([])
     setPhotos([])
     setErrors({})
-    setSubmitted(false)
+    setPhotoError('')
+    setServerError('')
+    setSavedListing(null)
   }
 
-  // The card shown in the preview and on the success screen
+  // The card shown in the live preview
   const previewListing = {
     id: 'preview',
     title: values.title || 'Your listing',
@@ -181,28 +248,59 @@ export default function AddProperty() {
     rent: Number(values.rent) || 0,
     locality: values.locality.trim() || 'your area',
     city: values.city,
-    images: [photos[0]?.url],
+    images: [existing[0]?.url ?? photos[0]?.url],
     rating: 'New',
     verified: false,
   }
 
-  if (submitted) {
+  // Keep the current city selectable even if it is not in the cities list
+  const cityNames = cities.map((c) => c.name)
+  if (values.city && !cityNames.includes(values.city)) cityNames.push(values.city)
+
+  /* ---------------------------------------------------------- screens */
+
+  if (loadStatus === 'loading') {
+    return <Notice title="Loading listing..." />
+  }
+  if (loadStatus === 'notfound') {
+    return (
+      <Notice title="We could not find that listing" text="It may have been deleted, or the link is wrong.">
+        <Link to="/listings" className={primaryButton}>
+          Browse all listings
+        </Link>
+      </Notice>
+    )
+  }
+  if (loadStatus === 'error') {
+    return (
+      <Notice title="Could not load this listing" text={loadError}>
+        <Link to="/listings" className={primaryButton}>
+          Back to listings
+        </Link>
+      </Notice>
+    )
+  }
+
+  if (savedListing) {
     return (
       <section className="mx-auto max-w-3xl px-6 py-16 md:py-24">
         <div role="status" className="grid items-center gap-10 sm:grid-cols-[auto_1fr]">
           <div inert aria-hidden="true">
-            <ListingCard listing={previewListing} />
+            <ListingCard listing={savedListing} />
           </div>
           <div>
-            <h1 className="text-3xl font-extrabold tracking-tight text-ink">Your listing is ready</h1>
+            <h1 className="text-3xl font-extrabold tracking-tight text-ink">Your listing is live</h1>
             <p className="mt-3 text-sm leading-relaxed text-muted">
-              {values.title} in {values.locality.trim()}, {values.city}. Tenants will be able to
-              find it in search and contact you on {values.phone}.
+              {savedListing.title} in {savedListing.locality}, {savedListing.city} has been saved. Tenants can find it
+              in search now.
             </p>
             <div className="mt-6 flex flex-wrap gap-3">
+              <Link to={`/listings/${savedListing.id}`} className={primaryButton}>
+                View listing
+              </Link>
               <Link
-                to="/listings"
-                className="rounded-lg bg-brand px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-brand-dark"
+                to={`/listings?city=${encodeURIComponent(savedListing.city)}`}
+                className="rounded-lg border border-line bg-white px-6 py-3 text-sm font-semibold text-ink transition-colors hover:border-brand/50"
               >
                 View all listings
               </Link>
@@ -214,9 +312,6 @@ export default function AddProperty() {
                 List another property
               </button>
             </div>
-            <p className="mt-6 text-xs text-muted">
-              Demo mode: listings are not saved until the backend is connected.
-            </p>
           </div>
         </div>
       </section>
@@ -225,10 +320,13 @@ export default function AddProperty() {
 
   return (
     <section className="mx-auto max-w-6xl px-6 py-12 md:py-16">
-      <h1 className="text-3xl font-extrabold tracking-tight text-ink md:text-4xl">List your property</h1>
+      <h1 className="text-3xl font-extrabold tracking-tight text-ink md:text-4xl">
+        {isEdit ? 'Edit your listing' : 'List your property'}
+      </h1>
       <p className="mt-3 max-w-xl text-sm text-muted">
-        Add the details tenants look for first. It takes about five minutes, and you can add more
-        later.
+        {isEdit
+          ? 'Change anything below and save. The updated listing appears right away.'
+          : 'Add the details tenants look for first. It takes about five minutes, and you can edit it later.'}
       </p>
 
       <div className="mt-10 grid gap-12 lg:grid-cols-[minmax(0,1fr)_16rem]">
@@ -279,9 +377,9 @@ export default function AddProperty() {
           <FormSection title="Location">
             <div className="grid gap-5 sm:grid-cols-2">
               <FormField id="city" name="city" label="City" as="select" value={values.city} onChange={handleChange}>
-                {cities.map((c) => (
-                  <option key={c.name} value={c.name}>
-                    {c.name}
+                {cityNames.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
                   </option>
                 ))}
               </FormField>
@@ -299,7 +397,7 @@ export default function AddProperty() {
               id="address"
               name="address"
               label="Street address (optional)"
-              placeholder="Shown to tenants only after they contact you"
+              placeholder="12th Main Road, near Bull Temple"
               value={values.address}
               onChange={handleChange}
             />
@@ -344,17 +442,10 @@ export default function AddProperty() {
                   <label
                     key={name}
                     className={`cursor-pointer rounded-full border px-4 py-2 text-sm transition-colors has-focus-visible:outline-2 has-focus-visible:outline-brand ${
-                      on
-                        ? 'border-brand bg-mist font-semibold text-brand'
-                        : 'border-line bg-white text-ink hover:border-brand/50'
+                      on ? 'border-brand bg-mist font-semibold text-brand' : 'border-line bg-white text-ink hover:border-brand/50'
                     }`}
                   >
-                    <input
-                      type="checkbox"
-                      checked={on}
-                      onChange={() => toggleAmenity(name)}
-                      className="sr-only"
-                    />
+                    <input type="checkbox" checked={on} onChange={() => toggleAmenity(name)} className="sr-only" />
                     {name}
                   </label>
                 )
@@ -363,12 +454,15 @@ export default function AddProperty() {
           </FormSection>
 
           {/* 5. Photos */}
-          <FormSection title="Photos" hint={`Add up to ${MAX_PHOTOS} photos, ${MAX_PHOTO_MB} MB each. The first one is the cover.`}>
+          <FormSection
+            title="Photos (optional)"
+            hint={`Add up to ${MAX_PHOTOS} photos, ${MAX_PHOTO_MB} MB each. The first one is the cover.`}
+          >
             <div>
               <label
                 htmlFor="photos"
                 className={`flex cursor-pointer flex-col items-center rounded-xl border border-dashed bg-mist/40 px-6 py-8 text-center transition-colors hover:border-brand/60 has-focus-visible:outline-2 has-focus-visible:outline-brand ${
-                  errors.photos ? 'border-red-500' : 'border-line'
+                  photoError ? 'border-red-500' : 'border-line'
                 }`}
               >
                 <svg viewBox="0 0 24 24" className="h-8 w-8 text-brand/60" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -378,47 +472,43 @@ export default function AddProperty() {
                 </svg>
                 <span className="mt-3 text-sm font-semibold text-ink">Choose photos</span>
                 <span className="mt-1 text-xs text-muted">
-                  {photos.length} of {MAX_PHOTOS} added
+                  {totalPhotos} of {MAX_PHOTOS} added
                 </span>
                 <input
                   id="photos"
                   type="file"
-                  accept="image/*"
+                  accept="image/jpeg,image/png,image/webp,image/gif"
                   multiple
                   onChange={handlePhotoChange}
-                  aria-invalid={errors.photos ? 'true' : undefined}
-                  aria-describedby={errors.photos ? 'photos-error' : undefined}
                   className="sr-only"
                 />
               </label>
-              {errors.photos && (
-                <p id="photos-error" className="mt-1.5 text-xs text-red-600">
-                  {errors.photos}
+              {photoError && (
+                <p role="alert" className="mt-1.5 text-xs text-red-600">
+                  {photoError}
                 </p>
               )}
             </div>
 
-            {photos.length > 0 && (
+            {totalPhotos > 0 && (
               <ul className="grid grid-cols-3 gap-3 sm:grid-cols-5">
+                {existing.map((photo, index) => (
+                  <PhotoTile
+                    key={photo.path}
+                    src={photo.url}
+                    label={`Photo ${index + 1}`}
+                    isCover={index === 0}
+                    onRemove={() => removeExistingPhoto(photo.path)}
+                  />
+                ))}
                 {photos.map((photo, index) => (
-                  <li key={photo.id} className="relative aspect-square overflow-hidden rounded-xl bg-mist">
-                    <img src={photo.url} alt={`Photo ${index + 1}`} className="h-full w-full object-cover" />
-                    {index === 0 && (
-                      <span className="absolute bottom-2 left-2 rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-ink shadow-sm">
-                        Cover
-                      </span>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => removePhoto(photo.id)}
-                      aria-label={`Remove photo ${index + 1}`}
-                      className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-white/90 text-ink shadow-sm hover:bg-white focus-visible:outline-2 focus-visible:outline-brand"
-                    >
-                      <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true">
-                        <path d="M6 6l12 12M18 6L6 18" />
-                      </svg>
-                    </button>
-                  </li>
+                  <PhotoTile
+                    key={photo.id}
+                    src={photo.url}
+                    label={`New photo ${index + 1}`}
+                    isCover={existing.length === 0 && index === 0}
+                    onRemove={() => removeNewPhoto(photo.id)}
+                  />
                 ))}
               </ul>
             )}
@@ -451,12 +541,29 @@ export default function AddProperty() {
             </div>
           </FormSection>
 
-          <button
-            type="submit"
-            className="w-full rounded-lg bg-brand px-8 py-3.5 text-sm font-semibold text-white transition-colors hover:bg-brand-dark sm:w-auto"
-          >
-            Publish listing
-          </button>
+          {serverError && (
+            <p role="alert" className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700">
+              {serverError}
+            </p>
+          )}
+
+          <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="submit"
+              disabled={submitting}
+              className="w-full rounded-lg bg-brand px-8 py-3.5 text-sm font-semibold text-white transition-colors hover:bg-brand-dark disabled:opacity-60 sm:w-auto"
+            >
+              {submitting ? 'Saving...' : isEdit ? 'Save changes' : 'Publish listing'}
+            </button>
+            {isEdit && (
+              <Link
+                to={`/listings/${id}`}
+                className="rounded-lg border border-line bg-white px-6 py-3.5 text-sm font-semibold text-ink transition-colors hover:border-brand/50"
+              >
+                Cancel
+              </Link>
+            )}
+          </div>
         </form>
 
         {/* Live preview */}
@@ -472,12 +579,48 @@ export default function AddProperty() {
   )
 }
 
+const primaryButton =
+  'inline-block rounded-lg bg-brand px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-brand-dark'
+
+function PhotoTile({ src, label, isCover, onRemove }) {
+  return (
+    <li className="relative aspect-square overflow-hidden rounded-xl bg-mist">
+      <img src={src} alt={label} className="h-full w-full object-cover" />
+      {isCover && (
+        <span className="absolute bottom-2 left-2 rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-ink shadow-sm">
+          Cover
+        </span>
+      )}
+      <button
+        type="button"
+        onClick={onRemove}
+        aria-label={`Remove ${label.toLowerCase()}`}
+        className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-white/90 text-ink shadow-sm hover:bg-white focus-visible:outline-2 focus-visible:outline-brand"
+      >
+        <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" aria-hidden="true">
+          <path d="M6 6l12 12M18 6L6 18" />
+        </svg>
+      </button>
+    </li>
+  )
+}
+
 function FormSection({ title, hint, children }) {
   return (
     <section className="border-t border-line pt-8 first:border-t-0 first:pt-0">
       <h2 className="text-lg font-bold text-ink">{title}</h2>
       {hint && <p className="mt-1 text-sm text-muted">{hint}</p>}
       <div className="mt-5 space-y-5">{children}</div>
+    </section>
+  )
+}
+
+function Notice({ title, text, children }) {
+  return (
+    <section className="mx-auto max-w-xl px-6 py-24 text-center">
+      <h1 className="text-2xl font-extrabold tracking-tight text-ink">{title}</h1>
+      {text && <p className="mt-3 text-sm text-muted">{text}</p>}
+      {children && <div className="mt-8">{children}</div>}
     </section>
   )
 }

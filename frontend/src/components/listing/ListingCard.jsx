@@ -1,15 +1,17 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 
-export default function ListingCard({ listing }) {
+// className controls the width: the default suits a scrolling row,
+// pass className="w-full" to fill a grid cell.
+export default function ListingCard({ listing, className = 'w-56 shrink-0' }) {
   // "saved" only lives in this card for now. Later it can be stored per user.
   const [saved, setSaved] = useState(false)
 
   return (
-    <article className="relative w-56 shrink-0">
+    <article className={`relative ${className}`}>
       <Link to={`/listings/${listing.id}`} className="block">
         <div className="relative aspect-square overflow-hidden rounded-2xl bg-mist">
-          {/* Placeholder icon. It stays visible if the photo is missing. */}
+          {/* Placeholder icon. It stays visible if the listing has no photo. */}
           <svg
             viewBox="0 0 24 24"
             className="absolute inset-0 m-auto h-12 w-12 text-brand/30"
@@ -49,7 +51,7 @@ export default function ListingCard({ listing }) {
             {listing.type} in {listing.locality}
           </h3>
           <div className="mt-0.5 flex items-center justify-between text-sm text-muted">
-            <span>₹{listing.rent.toLocaleString('en-IN')} / month</span>
+            <span>₹{Number(listing.rent).toLocaleString('en-IN')} / month</span>
             <span className="flex items-center gap-1">
               <svg viewBox="0 0 24 24" className="h-3.5 w-3.5 text-accent" fill="currentColor" aria-hidden="true">
                 <path d="M12 2l2.9 6.3 6.9.7-5.1 4.7 1.5 6.8L12 17l-6.2 3.5 1.5-6.8L2.2 9l6.9-.7z" />

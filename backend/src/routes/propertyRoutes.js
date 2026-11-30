@@ -1,8 +1,25 @@
-import express from "express";
-import { allListing } from "../controllers/propertyListings.js";
+import { Router } from 'express'
+import { MAX_PHOTOS, upload } from '../config/upload.js'
+import {
+  createProperty,
+  deleteProperty,
+  getProperties,
+  getProperty,
+  updateProperty,
+} from '../controllers/propertyListings.js'
 
-const route = express.Router();
+const router = Router()
 
-route.get("/", allListing)
+// upload.array("photos", 5) reads up to 5 files from the form field called "photos"
+router
+  .route('/')
+  .get(getProperties) //   READ all (with optional ?city= &q= &type=)
+  .post(upload.array('photos', MAX_PHOTOS), createProperty) // CREATE
 
-export default route;
+router
+  .route('/:id')
+  .get(getProperty) //     READ one
+  .put(upload.array('photos', MAX_PHOTOS), updateProperty) //  UPDATE
+  .delete(deleteProperty) // DELETE
+
+export default router

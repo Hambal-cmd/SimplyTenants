@@ -1,11 +1,22 @@
-import mongoose from "mongoose";
+import mongoose from 'mongoose'
 
-export const connectDB = async () => {
-    try{
-        await mongoose.connect(process.env.MONGO_URI);
-        console.log("Successfully connected to MONGO DB.");
-    } catch (error) {
-        console.log("Error in connecting to Mongo DB ",error);
-        process.exit(1);
-    }
+// Reads the Atlas connection string from backend/.env
+// (any of the three common variable names works, so an existing .env keeps working)
+const connectDB = async () => {
+  const uri = process.env.MONGO_URI || process.env.MONGODB_URI || process.env.MONGO_URL
+
+  if (!uri) {
+    console.error('No MongoDB connection string found. Add MONGO_URI to backend/.env')
+    process.exit(1)
+  }
+
+  try {
+    const conn = await mongoose.connect(uri)
+    console.log(`MongoDB connected: cluster ${conn.connection.host}, database "${conn.connection.name}"`)
+  } catch (error) {
+    console.error('MongoDB connection failed:', error.message)
+    process.exit(1)
+  }
 }
+
+export default connectDB
