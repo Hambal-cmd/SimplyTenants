@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import FormField from '../components/ui/FormField'
+import useAuth from '../hooks/useAuth'
 
 const roles = [
   { value: 'tenant', label: 'Tenant', hint: 'I am looking for a place' },
@@ -8,8 +9,8 @@ const roles = [
 ]
 
 const points = [
-  'Save listings and come back to them anytime',
   'Owners can list PGs and flats in minutes',
+  'Edit or remove your listings anytime',
   'Legal help and roommate matching are on the way',
 ]
 
@@ -37,16 +38,21 @@ function validate(values, mode) {
 // mode is "signin" or "signup". App.jsx passes it based on the URL (/login or /signup).
 export default function Auth({ mode }) {
   const isSignup = mode === 'signup'
+  const { user, login, register, logout } = useAuth()
+  const navigate = useNavigate()
+  const location = useLocation()
 
   const [values, setValues] = useState(emptyValues)
   const [errors, setErrors] = useState({})
   const [showPassword, setShowPassword] = useState(false)
-  const [submitted, setSubmitted] = useState(false)
+  const [serverError, setServerError] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const [justSignedIn, setJustSignedIn] = useState(false)
 
-  // When the user switches tabs, clear errors and the success message
+  // When the user switches tabs, clear errors
   useEffect(() => {
     setErrors({})
-    setSubmitted(false)
+    setServerError('')
     setShowPassword(false)
   }, [mode])
 
@@ -57,66 +63,97 @@ export default function Auth({ mode }) {
     if (errors[name]) setErrors((prev) => ({ ...prev, [name]: undefined }))
   }
 
-  function handleSubmit(e) {
+  // Sends the form to the backend: POST /api/auth/register or POST /api/auth/login
+  async function handleSubmit(e) {
     e.preventDefault()
+    setServerError('')
+
     const found = validate(values, mode)
     setErrors(found)
     if (Object.keys(found).length > 0) return
 
-    // TODO: replace this with a real call to your backend, for example:
-    // fetch(`${import.meta.env.VITE_API_URL}/api/auth/${isSignup ? 'register' : 'login'}`, {
-    //   method: 'POST',
-    //   headers: { 'Content-Type': 'application/json' },
-    //   body: JSON.stringify(values),
-    // })
-    setSubmitted(true)
+    setSubmitting(true)
+    try {
+      if (isSignup) {
+        await register({
+          name: values.name.trim(),
+          email: values.email.trim(),
+          password: values.password,
+          role: values.role,
+        })
+      } else {
+        await login(values.email.trim(), values.password)
+      }
+
+      // If a protected page sent the user here, send them back to it
+      const from = location.state?.from?.pathname
+      if (from) {
+        navigate(from, { replace: true })
+      } else {
+        setJustSignedIn(true)
+      }
+    } catch (err) {
+      setServerError(err.message)
+    } finally {
+      setSubmitting(false)
+    }
   }
 
-  const firstName = values.name.trim().split(' ')[0]
-  const isOwner = isSignup && values.role === 'owner'
+  const firstName = user?.name?.split(' ')[0]
+  const isOwner = user?.role === 'owner'
 
   return (
     <section className="mx-auto grid max-w-6xl gap-12 px-6 py-12 md:grid-cols-2 md:py-20">
-      {/* Left: the form */}
+      {/* Left: the form, or a message if the user is already signed in */}
       <div className="mx-auto w-full max-w-md">
-        <div className="mb-8 inline-flex rounded-lg border border-line bg-white p-1 text-sm font-semibold">
-          <TabLink to="/login" active={!isSignup}>
-            Sign in
-          </TabLink>
-          <TabLink to="/signup" active={isSignup}>
-            Sign up
-          </TabLink>
-        </div>
-
-        {submitted ? (
+        {user ? (
           <div role="status" className="rounded-2xl border border-line bg-white p-8">
             <h1 className="text-2xl font-extrabold tracking-tight text-ink">
-              {isSignup ? `Welcome, ${firstName}` : 'You are signed in'}
+              {justSignedIn ? `Welcome, ${firstName}` : `You are signed in as ${user.name}`}
             </h1>
             <p className="mt-3 text-sm text-muted">
               {isOwner
-                ? 'Your owner account is ready. List your first property whenever you like.'
+                ? 'Your owner account is ready. List a property or manage the ones you have.'
                 : 'Browse places to rent and save the ones you like.'}
             </p>
-            <Link
-              to={isOwner ? '/add-property' : '/listings'}
-              className="mt-6 inline-block rounded-lg bg-brand px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-brand-dark"
-            >
-              {isOwner ? 'List your property' : 'Browse places to rent'}
-            </Link>
-            <p className="mt-6 text-xs text-muted">
-              Demo mode: accounts are not saved until the backend is connected.
-            </p>
+            <div className="mt-6 flex flex-wrap gap-3">
+              <Link
+                to={isOwner ? '/add-property' : '/listings'}
+                className="rounded-lg bg-brand px-6 py-3 text-sm font-semibold text-white transition-colors hover:bg-brand-dark"
+              >
+                {isOwner ? 'List your property' : 'Browse places to rent'}
+              </Link>
+              <button
+                type="button"
+                onClick={() => {
+                  logout()
+                  setJustSignedIn(false)
+                  setValues(emptyValues)
+                }}
+                className="rounded-lg border border-line bg-white px-6 py-3 text-sm font-semibold text-ink transition-colors hover:border-brand/50"
+              >
+                Log out
+              </button>
+            </div>
           </div>
         ) : (
           <>
+            <div className="mb-8 inline-flex rounded-lg border border-line bg-white p-1 text-sm font-semibold">
+              <TabLink to="/login" state={location.state} active={!isSignup}>
+                Sign in
+              </TabLink>
+              <TabLink to="/signup" state={location.state} active={isSignup}>
+                Sign up
+              </TabLink>
+            </div>
+
             <h1 className="text-3xl font-extrabold tracking-tight text-ink">
               {isSignup ? 'Create your account' : 'Welcome back'}
             </h1>
             <p className="mt-2 text-sm text-muted">
               {isSignup
-                ? 'Find a place, list one, or both. It only takes a minute.'
-                : 'Sign in to see your saved places and listings.'}
+                ? 'Find a place, or list one. It only takes a minute.'
+                : 'Sign in to manage your listings and saved places.'}
             </p>
 
             <form onSubmit={handleSubmit} noValidate className="mt-8 space-y-5">
@@ -200,11 +237,18 @@ export default function Auth({ mode }) {
                 </fieldset>
               )}
 
+              {serverError && (
+                <p role="alert" className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700">
+                  {serverError}
+                </p>
+              )}
+
               <button
                 type="submit"
-                className="w-full rounded-lg bg-brand px-6 py-3.5 text-sm font-semibold text-white transition-colors hover:bg-brand-dark"
+                disabled={submitting}
+                className="w-full rounded-lg bg-brand px-6 py-3.5 text-sm font-semibold text-white transition-colors hover:bg-brand-dark disabled:opacity-60"
               >
-                {isSignup ? 'Create account' : 'Sign in'}
+                {submitting ? 'Please wait...' : isSignup ? 'Create account' : 'Sign in'}
               </button>
             </form>
 
@@ -212,6 +256,7 @@ export default function Auth({ mode }) {
               {isSignup ? 'Already have an account? ' : 'New to Simply Tenants? '}
               <Link
                 to={isSignup ? '/login' : '/signup'}
+                state={location.state}
                 className="font-semibold text-brand hover:text-brand-dark"
               >
                 {isSignup ? 'Sign in' : 'Create an account'}
@@ -250,10 +295,12 @@ export default function Auth({ mode }) {
   )
 }
 
-function TabLink({ to, active, children }) {
+// "state" keeps the "come back to this page after login" information when switching tabs
+function TabLink({ to, state, active, children }) {
   return (
     <Link
       to={to}
+      state={state}
       aria-current={active ? 'page' : undefined}
       className={`rounded-md px-5 py-2 transition-colors ${
         active ? 'bg-brand text-white' : 'text-muted hover:text-ink'

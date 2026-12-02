@@ -70,6 +70,12 @@ function sendError(res, error) {
 
 const notFound = (res) => res.status(404).json({ message: 'Listing not found.' })
 
+const forbidden = (res) =>
+  res.status(403).json({ message: 'You can only change your own listings.' })
+
+// True only if the logged-in user created this listing
+const isOwner = (property, user) => Boolean(property.owner && property.owner.equals(user._id))
+
 /* --------------------------------------------------------------------- READ */
 
 // GET /api/properties?city=Bengaluru&q=jayanagar&type=PG
@@ -114,12 +120,13 @@ export async function getProperty(req, res) {
 
 /* ------------------------------------------------------------------- CREATE */
 
-// POST /api/properties   (multipart form: fields + up to 5 files named "photos")
+// POST /api/properties   (owners only; multipart form: fields + up to 5 files named "photos")
 export async function createProperty(req, res) {
   const files = req.files || []
   try {
     const property = await Property.create({
       ...pickFields(req.body),
+      owner: req.user._id, // set from the login token, never from the request body
       images: files.map(toImagePath),
     })
     res.status(201).json(property)
@@ -131,7 +138,7 @@ export async function createProperty(req, res) {
 
 /* ------------------------------------------------------------------- UPDATE */
 
-// PUT /api/properties/:id
+// PUT /api/properties/:id   (only the owner of the listing)
 // Fields: same as create, plus "keepImages" (JSON list of existing photo paths to keep).
 // Photos that are not in keepImages are removed; new files are added.
 export async function updateProperty(req, res) {
@@ -145,6 +152,10 @@ export async function updateProperty(req, res) {
     if (!property) {
       await deleteUploadedFiles(files)
       return notFound(res)
+    }
+    if (!isOwner(property, req.user)) {
+      await deleteUploadedFiles(files)
+      return forbidden(res)
     }
 
     // If keepImages is not sent at all, keep every existing photo
@@ -173,13 +184,15 @@ export async function updateProperty(req, res) {
 
 /* ------------------------------------------------------------------- DELETE */
 
-// DELETE /api/properties/:id
+// DELETE /api/properties/:id   (only the owner of the listing)
 export async function deleteProperty(req, res) {
   try {
     if (!mongoose.isValidObjectId(req.params.id)) return notFound(res)
-    const property = await Property.findByIdAndDelete(req.params.id)
+    const property = await Property.findById(req.params.id)
     if (!property) return notFound(res)
+    if (!isOwner(property, req.user)) return forbidden(res)
 
+    await property.deleteOne()
     await Promise.all(property.images.map(deleteImageFile)) // remove its photos from disk too
     res.json({ message: 'Listing deleted.', id: property._id })
   } catch (error) {

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import FormField from '../components/ui/FormField'
 import ListingCard from '../components/listing/ListingCard'
+import useAuth from '../hooks/useAuth'
 import { cities } from '../data/cities'
 import { createListing, getListing, updateListing } from '../services/api'
 
@@ -77,8 +78,10 @@ export default function AddProperty() {
   const { id } = useParams()
   const isEdit = Boolean(id)
   const navigate = useNavigate()
+  const { user } = useAuth()
 
-  const [values, setValues] = useState(initialValues)
+  // For a new listing, the owner's name is filled in from their account
+  const [values, setValues] = useState({ ...initialValues, ownerName: user?.name ?? '' })
   const [amenities, setAmenities] = useState([])
   const [existing, setExisting] = useState([]) // photos already saved: { path, url }
   const [photos, setPhotos] = useState([]) // new photos picked now: { id, file, url }
@@ -98,6 +101,11 @@ export default function AddProperty() {
     getListing(id)
       .then((listing) => {
         if (ignore) return
+        // Only the account that created the listing may edit it (the server checks this too)
+        if (!user || String(listing.owner) !== String(user.id)) {
+          setLoadStatus('forbidden')
+          return
+        }
         setValues({
           title: listing.title,
           type: listing.type,
@@ -124,7 +132,7 @@ export default function AddProperty() {
     return () => {
       ignore = true
     }
-  }, [id, isEdit])
+  }, [id, isEdit, user])
 
   // Free the browser memory used by photo previews when the page is closed
   const photosRef = useRef(photos)
@@ -230,7 +238,7 @@ export default function AddProperty() {
 
   function resetForm() {
     photos.forEach((p) => URL.revokeObjectURL(p.url))
-    setValues(initialValues)
+    setValues({ ...initialValues, ownerName: user?.name ?? '' })
     setAmenities([])
     setExisting([])
     setPhotos([])
@@ -267,6 +275,15 @@ export default function AddProperty() {
       <Notice title="We could not find that listing" text="It may have been deleted, or the link is wrong.">
         <Link to="/listings" className={primaryButton}>
           Browse all listings
+        </Link>
+      </Notice>
+    )
+  }
+  if (loadStatus === 'forbidden') {
+    return (
+      <Notice title="You can only edit your own listings" text="This listing was created by a different account.">
+        <Link to={`/listings/${id}`} className={primaryButton}>
+          Back to the listing
         </Link>
       </Notice>
     )

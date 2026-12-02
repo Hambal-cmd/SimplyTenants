@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
+import useAuth from '../hooks/useAuth'
 import { deleteListing, getListing } from '../services/api'
 
 // One page serves every listing. The :id in the URL (/listings/<id>) decides which one is loaded.
@@ -61,6 +62,7 @@ export default function ListingDetail() {
 
 function Detail({ listing }) {
   const navigate = useNavigate()
+  const { user } = useAuth()
   const [saved, setSaved] = useState(false)
   const [showPhone, setShowPhone] = useState(false)
   const [deleting, setDeleting] = useState(false)
@@ -68,6 +70,9 @@ function Detail({ listing }) {
 
   const rent = Number(listing.rent).toLocaleString('en-IN')
   const deposit = Number(listing.deposit) || 0
+
+  // Edit and Delete are only shown to the account that created this listing
+  const isOwner = Boolean(user && listing.owner && String(listing.owner) === String(user.id))
 
   // DELETE this listing, then go back to the listings of its city
   async function handleDelete() {
@@ -147,21 +152,25 @@ function Detail({ listing }) {
             {saved ? 'Saved' : 'Save'}
           </button>
 
-          <Link
-            to={`/listings/${listing.id}/edit`}
-            className="rounded-lg border border-line bg-white px-4 py-2.5 text-sm font-semibold text-ink transition-colors hover:border-brand/50"
-          >
-            Edit
-          </Link>
+          {isOwner && (
+            <>
+              <Link
+                to={`/listings/${listing.id}/edit`}
+                className="rounded-lg border border-line bg-white px-4 py-2.5 text-sm font-semibold text-ink transition-colors hover:border-brand/50"
+              >
+                Edit
+              </Link>
 
-          <button
-            type="button"
-            onClick={handleDelete}
-            disabled={deleting}
-            className="rounded-lg border border-red-300 bg-white px-4 py-2.5 text-sm font-semibold text-red-700 transition-colors hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-red-600 disabled:opacity-60"
-          >
-            {deleting ? 'Deleting...' : 'Delete'}
-          </button>
+              <button
+                type="button"
+                onClick={handleDelete}
+                disabled={deleting}
+                className="rounded-lg border border-red-300 bg-white px-4 py-2.5 text-sm font-semibold text-red-700 transition-colors hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-red-600 disabled:opacity-60"
+              >
+                {deleting ? 'Deleting...' : 'Delete'}
+              </button>
+            </>
+          )}
         </div>
       </div>
 

@@ -2,6 +2,13 @@ import mongoose from 'mongoose'
 
 const propertySchema = new mongoose.Schema(
   {
+    // The account that created this listing. Only this user can edit or delete it.
+    owner: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      required: [true, 'A listing must belong to an owner.'],
+      index: true,
+    },
     title: {
       type: String,
       required: [true, 'Title is required.'],

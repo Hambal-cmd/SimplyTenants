@@ -1,4 +1,5 @@
-import { Link, NavLink } from 'react-router-dom'
+import { Link, NavLink, useNavigate } from 'react-router-dom'
+import useAuth from '../../hooks/useAuth'
 
 const links = [
   { to: '/listings', label: 'Find a place' },
@@ -8,6 +9,14 @@ const links = [
 ]
 
 export default function Navbar() {
+  const { user, logout } = useAuth()
+  const navigate = useNavigate()
+
+  function handleLogout() {
+    logout()
+    navigate('/')
+  }
+
   return (
     <header className="border-b border-line bg-white">
       <nav className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4">
@@ -33,12 +42,35 @@ export default function Navbar() {
           ))}
         </ul>
 
-        <Link
-          to="/login"
-          className="rounded-lg bg-brand px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-brand-dark"
-        >
-          Sign in
-        </Link>
+        {user ? (
+          <div className="flex items-center gap-3">
+            <span className="hidden text-sm sm:block">
+              <span className="font-semibold text-ink">{user.name.split(' ')[0]}</span>
+              <span className="ml-2 rounded-full bg-mist px-2 py-0.5 text-xs font-semibold capitalize text-brand">
+                {user.role}
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="rounded-lg border border-line bg-white px-4 py-2.5 text-sm font-semibold text-ink transition-colors hover:border-brand/50 focus-visible:outline-2 focus-visible:outline-brand"
+            >
+              Log out
+            </button>
+          </div>
+        ) : (
+          <div className="flex items-center gap-2">
+            <Link to="/login" className="px-3 py-2.5 text-sm font-semibold text-ink transition-colors hover:text-brand">
+              Sign in
+            </Link>
+            <Link
+              to="/signup"
+              className="rounded-lg bg-brand px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-brand-dark"
+            >
+              Sign up
+            </Link>
+          </div>
+        )}
       </nav>
     </header>
   )

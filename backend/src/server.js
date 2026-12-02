@@ -4,7 +4,14 @@ import express from 'express'
 import multer from 'multer'
 import connectDB from './config/db.js'
 import { MAX_PHOTOS, UPLOAD_DIR } from './config/upload.js'
+import authRoutes from './routes/authRoutes.js'
 import propertyRoutes from './routes/propertyRoutes.js'
+
+// The server refuses to start without a secret, because tokens cannot be signed safely without one
+if (!process.env.JWT_SECRET) {
+  console.error('JWT_SECRET is missing. Add a long random value to backend/.env (see .env.example).')
+  process.exit(1)
+}
 
 const app = express()
 
@@ -18,6 +25,7 @@ app.get('/', (req, res) => {
   res.json({ message: 'Simply Tenants API is running' })
 })
 
+app.use('/api/auth', authRoutes)
 app.use('/api/properties', propertyRoutes)
 
 // Unknown URL
