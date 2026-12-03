@@ -54,21 +54,15 @@ export default function Navbar() {
             <button
               type="button"
               onClick={handleLogout}
-              className="rounded-lg border border-line bg-white px-4 py-2.5 text-sm font-semibold text-ink transition-colors hover:border-brand/50 focus-visible:outline-2 focus-visible:outline-brand"
+              className="rounded-lg border border-red-600 bg-red-600 px-4 py-2.5 text-sm font-bold text-white transition-colors hover:bg-red-700 focus-visible:outline-2 focus-visible:outline-red-600"
             >
               Log out
             </button>
           </div>
         ) : (
           <div className="flex items-center gap-2">
-            <Link to="/login" className="px-3 py-2.5 text-sm font-semibold text-ink transition-colors hover:text-brand">
+            <Link to="/login" className="rounded-lg bg-brand px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-brand-dark">
               Sign in
-            </Link>
-            <Link
-              to="/signup"
-              className="rounded-lg bg-brand px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-brand-dark"
-            >
-              Sign up
             </Link>
           </div>
         )}
