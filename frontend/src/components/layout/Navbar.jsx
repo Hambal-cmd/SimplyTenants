@@ -6,6 +6,7 @@ const links = [
   { to: '/add-property', label: 'List your property' },
   { to: '/roommates', label: 'Find a roommate' },
   { to: '/legal-help', label: 'Legal help' },
+  { to: '/heatmap', label: 'Heat Map' },
 ]
 
 export default function Navbar() {
